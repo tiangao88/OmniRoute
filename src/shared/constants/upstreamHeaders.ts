@@ -9,6 +9,8 @@
  * scrubbers/denylists already used by the Antigravity (`antigravityHeaderScrub.ts`) and
  * Cursor CLI (`cursorCliProxy.ts`) paths, extended here to cover every provider.
  */
+import { isOpenWebUiUserHeader } from "./openWebUiUsageHeaders";
+
 const FORBIDDEN = new Set(
   [
     "host",
@@ -46,7 +48,7 @@ const FORBIDDEN = new Set(
 );
 
 export function isForbiddenUpstreamHeaderName(name: string): boolean {
-  return FORBIDDEN.has(String(name).trim().toLowerCase());
+  return isOpenWebUiUserHeader(name) || FORBIDDEN.has(String(name).trim().toLowerCase());
 }
 
 /**

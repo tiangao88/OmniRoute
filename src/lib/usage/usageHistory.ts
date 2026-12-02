@@ -38,6 +38,7 @@ import {
   getCompletedDetails,
 } from "./completedRequestDetails";
 import * as sessions from "./usageHistory/agentSessionUsage";
+import { getOpenWebUiUsageUserId } from "./openWebUiUsageActor";
 import { shouldPersistToDisk } from "./migrations";
 import {
   attemptWrite,
@@ -965,11 +966,13 @@ export async function saveRequestUsage(entry: UsageEntry, options: SaveRequestUs
   // this table is what the per-key usage aggregation reads. Resolved before the write
   // so a deferred retry (outside the request's async context) keeps the attribution.
   const apiKeyContext = getCallLogApiKeyContext();
+  const apiKeyId = entry.apiKeyId || apiKeyContext?.apiKeyId || null;
   const frozenEntry = {
     ...entry,
     timestamp: entry.timestamp || new Date().toISOString(),
-    apiKeyId: entry.apiKeyId || apiKeyContext?.apiKeyId || null,
+    apiKeyId,
     apiKeyName: entry.apiKeyName || apiKeyContext?.apiKeyName || null,
+    endUserId: getOpenWebUiUsageUserId(apiKeyId),
   };
 
   // Agent-session counters are priced before the write (pricing is async) and replayed

@@ -193,8 +193,9 @@ function insertEntry(db: ReturnType<typeof getDbInstance>, prepared: PreparedEnt
       tokens_input, tokens_output, tokens_cache_read, tokens_cache_creation, tokens_reasoning,
       service_tier, status, success, latency_ms, ttft_ms, error_code, combo_strategy, endpoint,
       cpa_auth_index, agent_session_id, timestamp, provider_credits, provider_cost_usd,
-      calculated_cost_usd, billing_unit, billing_quantity, billing_unit_price_usd, usage_evidence, usage_provenance)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      calculated_cost_usd, billing_unit, billing_quantity, billing_unit_price_usd, usage_evidence, usage_provenance,
+      end_user_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `
   ).run(
     entry.provider ? resolveProviderId(entry.provider) : null,
@@ -233,7 +234,8 @@ function insertEntry(db: ReturnType<typeof getDbInstance>, prepared: PreparedEnt
       tokens: entry.tokens,
       usageEstimated: false,
       isSuccess: entry.success !== false,
-    })
+    }),
+    entry.endUserId ?? null
   );
 }
 

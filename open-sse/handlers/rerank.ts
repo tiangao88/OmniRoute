@@ -9,7 +9,9 @@ import { CORS_HEADERS } from "../utils/cors.ts";
 import { getRerankProvider, parseRerankModel, RERANK_PROVIDERS } from "../config/rerankRegistry.ts";
 import { errorResponse } from "../utils/error.ts";
 import { attachOmniRouteMetaHeaders } from "@/domain/omnirouteResponseMeta";
+import { recordRerankRequest } from "@/lib/usage/rerankRequestAccounting";
 import { calculateModalCost } from "@/lib/usage/costCalculator";
+import { isOpenWebUiUsageKey } from "@/lib/usage/openWebUiUsageActor";
 import { generateRequestId } from "@/shared/utils/requestId";
 import { saveCallLog } from "@/lib/usageDb";
 import { resolveProxyForConnection } from "@/lib/db/settings";
@@ -345,12 +347,24 @@ export async function handleRerank({
       return_documents,
     });
 
-    const searchUnits = Number(result?.meta?.billed_units?.search_units) || 0;
-    const costUsd = await calculateModalCost("rerank", effectiveProviderId, modelId, {
-      searchUnits,
-    });
+    const tracked = isOpenWebUiUsageKey(apiKeyId);
+    const costUsd = tracked
+      ? await recordRerankRequest({
+          provider: effectiveProviderId,
+          model: modelId,
+          upstreamUrl: rerankUrl,
+          response: data,
+          apiKeyId,
+          apiKeyName,
+          connectionId,
+          startTime,
+        })
+      : await calculateModalCost("rerank", effectiveProviderId, modelId, {
+          searchUnits: Number(result?.meta?.billed_units?.search_units) || 0,
+        });
     // The caller charges the priced call to the key's budget (injected: no open-sse → src edge).
-    onPricedCall?.({ provider: effectiveProviderId, model: modelId, costUsd });
+    if (costUsd !== null)
+      onPricedCall?.({ provider: effectiveProviderId, model: modelId, costUsd });
 
     saveCallLog({
       method: "POST",
@@ -377,6 +391,10 @@ export async function handleRerank({
       latencyMs: Date.now() - startTime,
       requestId: generateRequestId(),
     });
+    if (tracked) {
+      if (costUsd === null) headers.delete("X-OmniRoute-Response-Cost");
+      headers.set("X-OmniRoute-Cost-Status", costUsd === null ? "unknown" : "known");
+    }
     return new Response(JSON.stringify(result), { status: 200, headers });
   } catch (err) {
     saveCallLog({

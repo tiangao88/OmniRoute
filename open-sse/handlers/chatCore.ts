@@ -251,6 +251,7 @@ import { runPluginOnResponseHook } from "./chatCore/pluginOnResponse.ts";
 import { applyPostTranslationCompression } from "./chatCore/postTranslationCompression.ts";
 import { isJsonRecord } from "./chatCore/nonStreamingResponseParse.ts";
 import { recordNonStreamingUsageStats } from "./chatCore/nonStreamingUsageStats.ts";
+import { bindOpenWebUiUsageActor } from "@/lib/usage/openWebUiUsageActor";
 import { resolveUsageAgentContext } from "./chatCore/agentContext.ts";
 import { getModelNormalizeToolCallId, getModelPreserveOpenAIDeveloperRole } from "@/lib/db/models";
 import { extractSessionAffinityKey } from "@/sse/services/auth";
@@ -621,30 +622,28 @@ async function handleChatCoreInner({
   const agentContext = resolveUsageAgentContext(body, clientRawRequest?.headers, apiKeyInfo);
   // Failure usage record building extracted to chatCore/failureUsage.ts (#3501); the handler keeps
   // the fire-and-forget save + computes latencyMs, so the call sites stay byte-identical.
-  const persistFailureUsage = (
-    statusCode: number,
-    errorCode?: string | null,
-    aggregate?: FailureUsageAggregate | null
-  ) => {
-    saveRequestUsage(
-      buildFailureUsageRecord({
-        provider,
-        model,
-        connectionId: getCurrentConnectionId(),
-        apiKeyInfo,
-        effectiveServiceTier,
-        isCombo,
-        comboStrategy,
-        statusCode,
-        errorCode,
-        latencyMs: Date.now() - startTime,
-        endpoint: endpointPath,
-        cpaAuthIndex: readCpaAuthIndex(providerResponse),
-        agentContext,
-        aggregate: aggregate ?? undefined,
-      })
-    ).catch(() => {});
-  };
+  const persistFailureUsage = bindOpenWebUiUsageActor(
+    (statusCode: number, errorCode?: string | null, aggregate?: FailureUsageAggregate | null) => {
+      saveRequestUsage(
+        buildFailureUsageRecord({
+          provider,
+          model,
+          connectionId: getCurrentConnectionId(),
+          apiKeyInfo,
+          effectiveServiceTier,
+          isCombo,
+          comboStrategy,
+          statusCode,
+          errorCode,
+          latencyMs: Date.now() - startTime,
+          endpoint: endpointPath,
+          cpaAuthIndex: readCpaAuthIndex(providerResponse),
+          agentContext,
+          aggregate: aggregate ?? undefined,
+        })
+      ).catch(() => {});
+    }
+  );
   // Key-health updater extracted to chatCore/keyHealth.ts (#3501); bind the per-request log once
   // and delegate so the existing call sites stay byte-identical.
   const recordKeyHealthStatus = (

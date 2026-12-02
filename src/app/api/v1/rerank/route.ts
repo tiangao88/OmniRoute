@@ -6,6 +6,7 @@ import {
   clearRecoveredProviderState,
 } from "@/sse/services/auth";
 import { withInjectionGuard } from "@/middleware/promptInjectionGuard";
+import { isOpenWebUiUsageKey, withOpenWebUiUsageActor } from "@/lib/usage/openWebUiUsageActor";
 import { parseRerankModel } from "@omniroute/open-sse/config/rerankRegistry.ts";
 import { errorResponse } from "@omniroute/open-sse/utils/error.ts";
 import { HTTP_STATUS } from "@omniroute/open-sse/config/constants.ts";
@@ -36,6 +37,7 @@ import {
   CORTECS_USD_COST_HEADERS,
   isCortecsRerankUrl,
 } from "@/lib/usage/cortecsRerankAccounting";
+import { recordRerankRequest } from "@/lib/usage/rerankRequestAccounting";
 import { CORS_HEADERS } from "@omniroute/open-sse/utils/cors.ts";
 import { deriveRerankProviderForChatProvider } from "@omniroute/open-sse/config/rerankRegistry.ts";
 import { resolveAlibabaQwen3RerankUrl } from "@/shared/constants/alibabaProviderRegions";
@@ -384,7 +386,8 @@ export async function handleValidatedRerankRequestBody(
         // Fold TEI's bare `[{index, score, text}]`, `score`-only gateways, and
         // Voyage-style `{data: [...]}` into the Cohere envelope clients (and the
         // memory engine, which reads `relevance_score`) expect.
-        const data = normalizeLocalRerankResponse(await res.json(), body.documents, {
+        const upstreamData = await res.json();
+        const data = normalizeLocalRerankResponse(upstreamData, body.documents, {
           top_n: body.top_n as number | undefined,
           return_documents: body.return_documents as boolean | undefined,
         });
@@ -400,6 +403,22 @@ export async function handleValidatedRerankRequestBody(
           startTime,
           requestId,
         });
+        const tracked = isOpenWebUiUsageKey(meta.apiKeyId);
+        const costUsd = bill
+          ? bill.costUsd
+          : tracked
+            ? await recordRerankRequest({
+                provider: localProvider.providerId,
+                model: localModel,
+                upstreamUrl: res.url || localProvider.baseUrl,
+                response: upstreamData,
+                connectionId:
+                  (credentials as { connectionId?: string } | null)?.connectionId || null,
+                apiKeyId: meta.apiKeyId,
+                apiKeyName: meta.apiKeyName,
+                startTime,
+              })
+            : 0;
         saveCallLog({
           id: bill ? requestId : undefined,
           method: "POST",
@@ -429,14 +448,14 @@ export async function handleValidatedRerankRequestBody(
         attachOmniRouteMetaHeaders(headers, {
           provider: prefix,
           model: localModel,
-          costUsd: bill?.costUsd ?? 0,
+          costUsd,
           latencyMs,
           requestId,
           usage: bill?.usage,
         });
-        if (bill) {
-          headers.set("X-OmniRoute-Cost-Status", bill.costUsd === null ? "unknown" : "known");
-          if (bill.costUsd === null) headers.delete(OMNIROUTE_RESPONSE_HEADERS.responseCost);
+        if (bill || tracked) {
+          headers.set("X-OmniRoute-Cost-Status", costUsd === null ? "unknown" : "known");
+          if (costUsd === null) headers.delete(OMNIROUTE_RESPONSE_HEADERS.responseCost);
         }
         return new Response(JSON.stringify(data), {
           status: 200,
@@ -469,4 +488,4 @@ export async function handleValidatedRerankRequestBody(
   );
 }
 
-export const POST = withInjectionGuard(postHandler);
+export const POST = withOpenWebUiUsageActor(withInjectionGuard(postHandler));

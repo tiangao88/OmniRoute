@@ -24,6 +24,7 @@ import { resolveModel } from "@omniroute/open-sse/services/wildcardRouter.ts";
 import { resolveModelAliasFromMap } from "@omniroute/open-sse/services/model.ts";
 import { isModelAllowedForKey } from "@/lib/db/apiKeys";
 import { enforceApiKeyPolicy } from "@/shared/utils/apiKeyPolicy";
+import { withOpenWebUiUsageActor } from "@/lib/usage/openWebUiUsageActor";
 import {
   createComboTargetKeyGate,
   isKeyScopeBlockedCredentials,
@@ -346,7 +347,9 @@ async function transcribeWithAlias(
  * POST /v1/audio/transcriptions — transcribe audio files
  * OpenAI Whisper API compatible (multipart/form-data)
  */
-export async function POST(request) {
+export const POST = withOpenWebUiUsageActor(postRequest);
+
+async function postRequest(request: Request) {
   let formData;
   try {
     formData = await request.formData();

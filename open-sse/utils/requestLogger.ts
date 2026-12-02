@@ -7,6 +7,7 @@ import {
 } from "@/lib/logEnv";
 import { sanitizeErrorMessage } from "./error.ts";
 import { redactUrlQuerySecrets } from "./errorSanitization.ts";
+import { isOpenWebUiUserHeader } from "@/shared/constants/openWebUiUsageHeaders";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -117,6 +118,10 @@ function maskSensitiveHeaders(headers: HeaderInput): Record<string, unknown> {
   ];
 
   for (const key of Object.keys(masked)) {
+    if (isOpenWebUiUserHeader(key)) {
+      delete masked[key];
+      continue;
+    }
     const lowerKey = key.toLowerCase();
     // Whitelist x-ratelimit- headers from redaction
     if (lowerKey.startsWith("x-ratelimit-")) {

@@ -36,6 +36,8 @@ export interface UsageEntry {
   connectionId?: string | null;
   apiKeyId?: string | null;
   apiKeyName?: string | null;
+  /** Resolved by saveRequestUsage from the admitted request, never from a client body. */
+  endUserId?: string | null;
   serviceTier?: string | null;
   /** @deprecated legacy snake_case fallback, read only if `serviceTier` is unset. */
   service_tier?: string | null;
