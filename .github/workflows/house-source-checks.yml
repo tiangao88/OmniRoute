@@ -1,0 +1,97 @@
+name: House source checks
+
+on:
+  pull_request:
+    branches: [fix/openrouter-image-edit-models]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: house-source-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+  OMNIROUTE_SKIP_SYSTEM_TRUST: "1"
+  JWT_SECRET: synthetic-house-source-test-secret-minimum-length-only
+  API_KEY_SECRET: synthetic-house-source-test-only-signing-key
+  DISABLE_SQLITE_AUTO_BACKUP: "true"
+
+jobs:
+  source:
+    if: github.event.pull_request.head.repo.id == github.event.repository.id
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "26.12.1"
+          package-manager-cache: false
+      - uses: ./.github/actions/npm-ci-retry
+        with:
+          cache: "false"
+      - name: Verify the house base and keep publish inputs unchanged
+        env:
+          HOUSE_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git merge-base --is-ancestor "$HOUSE_BASE_SHA" HEAD
+          git diff --check "$HOUSE_BASE_SHA" HEAD
+          git diff --exit-code "$HOUSE_BASE_SHA" HEAD -- Dockerfile package.json package-lock.json .github/workflows/build-omniroute-3.8.51.yml
+          test "$(node -p 'require("./package.json").version')" = "3.8.54"
+      - run: npm run typecheck:core
+      - run: npm run check:open-sse-typecheck
+      - run: npm run lint
+      - name: Validate source documentation
+        env:
+          OMNIROUTE_GATE_MODE: pr
+          BASE_REF: ${{ github.event.pull_request.base.sha }}
+        run: npm run check:docs-all
+
+  units:
+    if: github.event.pull_request.head.repo.id == github.event.repository.id
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: ./.github/actions/npm-ci-retry
+        with:
+          cache: "false"
+      - run: npm run test:unit:ci:shard
+        env:
+          TEST_SHARD: ${{ matrix.shard }}
+
+  vitest:
+    if: github.event.pull_request.head.repo.id == github.event.repository.id
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "26.12.1"
+          package-manager-cache: false
+      - uses: ./.github/actions/npm-ci-retry
+        with:
+          cache: "false"
+      - run: npm run test:vitest
+      - run: npm run test:vitest:ui

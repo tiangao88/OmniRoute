@@ -143,6 +143,7 @@ const USAGE_HISTORY_BILLING_COLUMNS: ReadonlyArray<readonly [string, string]> = 
   ["billing_unit", "TEXT"],
   ["billing_quantity", "REAL CHECK(billing_quantity >= 0)"],
   ["billing_unit_price_usd", "REAL CHECK(billing_unit_price_usd >= 0)"],
+  ["end_user_id", "TEXT"],
 ];
 
 function ensureUsageHistoryBillingColumns(db: SqliteDatabase, columnNames: Set<string>) {

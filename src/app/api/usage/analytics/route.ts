@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
 import { serveAnalyticsCached } from "@/lib/usage/analyticsResponseCache";
+import { getOpenWebUiUsageReport } from "@/lib/usage/openWebUiUsageReport";
 import { getApiKeys } from "@/lib/db/apiKeys";
 import { getUserDatabaseSettings } from "@/lib/db/databaseSettings";
 import {
@@ -108,6 +109,9 @@ function computeActivityStreak(activityMap: Record<string, number>, timeZone = "
 }
 
 export async function GET(request: Request, testContext?: unknown) {
+  const url = new URL(request.url);
+  if (url.searchParams.getAll("view").includes("endUserCosts"))
+    return getOpenWebUiUsageReport(request, url);
   const authError = await requireManagementAuth(request);
   if (authError) return authError;
 
@@ -119,9 +123,7 @@ export async function GET(request: Request, testContext?: unknown) {
     (testContext as { misses?: unknown }).misses !== null
       ? (testContext as { misses: { count: number } }).misses
       : undefined;
-  return serveAnalyticsCached(new URL(request.url).search, () =>
-    computeAnalyticsResponse(request, misses)
-  );
+  return serveAnalyticsCached(url.search, () => computeAnalyticsResponse(request, misses));
 }
 
 async function computeAnalyticsResponse(

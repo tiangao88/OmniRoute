@@ -261,6 +261,33 @@ OmniRoute uses **SQLite** (via `better-sqlite3`) for all persistence. These vari
 | `OIDC_DISABLE_PASSWORD_LOGIN`               | `false`                                                                           | `src/app/api/auth/login/route.ts`                        | Bare alias of `OMNIROUTE_OIDC_DISABLE_PASSWORD_LOGIN` (#10889).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `OMNIROUTE_DISABLE_MFA`                     | `false`                                                                           | `src/server/auth/dashboardMfa.ts`                        | Lost-device recovery for the opt-in dashboard TOTP two-factor login. When `true`, the second factor is skipped only for a sign-in from the host itself (loopback peer and loopback `Host`); remote sign-ins and `POST /api/cli/connect` from other origins still require the code. Sign in locally, disable two-factor under Settings → Security (the code may be left blank while this is set, so a factor that no longer verifies can be removed; the password is still required), then unset it. TOTP covers password login and `omniroute connect` only — OIDC/SSO sign-in relies on the identity provider's own second factor. See [AUTHZ_GUIDE](../architecture/AUTHZ_GUIDE.md#optional-totp-two-factor-login-16619). |
 
+### Open WebUI usage attribution
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `OPENWEBUI_USAGE_SIGNING_SECRET` | _(unset)_ | Dedicated secret shared with one Open WebUI instance for its native signed user header. Use a randomly generated, URL-safe value of at least 43 characters. Do not reuse gateway authentication secrets. |
+| `OPENWEBUI_USAGE_API_KEY_IDS` | _(unset)_ | Comma-separated IDs of the application's existing inference keys, not key values. No attribution occurs on any other key. |
+| `OPENWEBUI_USAGE_REPORTING_TOKEN_ID` | _(unset)_ | ID of the existing read-scope reporting token admitted to the person report. Does not create a token or change its scope. |
+
+This feature is off by default. It records an account UUID only when the normal
+inference key admission succeeds and the native signed Open WebUI assertion is
+valid. The assertion, names, email and roles are stripped before forwarding.
+Missing or invalid identity leaves usage unattributed. The assertion grants no
+inference, quota or application permissions.
+
+The private `GET /api/usage/analytics?view=endUserCosts` report requires the
+designated existing read token, `startDate` and `endDate` as UTC millisecond ISO
+timestamps, and `timeZone` as UTC or Europe/Paris. It counts raw retained
+requests for those key IDs. Reported USD costs take precedence over estimates.
+Missing or zero prices have a separate count. Older rollups are not assigned
+retroactive identities. Long or high-volume requests must use a shorter window.
+
+Before enabling signed forwarding in Open WebUI, review every destination
+that receives its user headers. Only enable it where those destinations are
+trusted and the signing values and request logs are protected. Operations
+without a corresponding signed user, such as some background ingestion, stay
+unattributed. Resolve display names separately through a trusted directory.
+
 ### Hardening Checklist
 
 ```bash

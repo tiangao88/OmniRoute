@@ -1,4 +1,5 @@
 import { inheritEmptyTurnPolicy } from "../../utils/emptyTurnPolicy.ts";
+import { bindOpenWebUiUsageActor } from "@/lib/usage/openWebUiUsageActor";
 import { getCodexClientSessionId } from "../../config/codexIdentity.ts";
 import { modelAfterFamilyFallback } from "../../services/modelFamilyFallbackPolicy.ts";
 import {
@@ -414,7 +415,7 @@ export async function runStreamingTail(deps: StreamingTailDeps) {
 
   // Callback to save call log when stream completes (include responseBody when provided by stream)
   let streamTimingOriginOffsetMs: number | null = null; // startTime → StreamTiming start
-  const onStreamComplete = ({
+  const finishStreamUsage = ({
     status: streamStatus,
     usage: streamUsage,
     responseBody: streamResponseBody,
@@ -685,6 +686,7 @@ export async function runStreamingTail(deps: StreamingTailDeps) {
     });
   };
 
+  const onStreamComplete = bindOpenWebUiUsageActor(finishStreamUsage);
   const streamFailureFinalizers = streamFailure.createStreamFailureFinalizers({
     isFailureCompletionRecorded: () => streamFailureCompletionRecorded,
     isStreamCompletionRecorded: () => streamCompletionRecorded,

@@ -11,6 +11,7 @@
 import { extractApiKey } from "@/sse/services/auth";
 import { resolveClientApiKey } from "@/sse/services/clientApiKeyResolver";
 import { getApiKeyMetadata, isModelAllowedForKey, getApiKeyById } from "@/lib/db/apiKeys";
+import { admitOpenWebUiUsageKey } from "@/lib/usage/openWebUiUsageActor";
 import {
   getApiKeySelfServiceSettings,
   type AnthropicRateLimitHeaderMode,
@@ -1166,5 +1167,6 @@ export async function enforceApiKeyPolicy(
   const rateRejection = await validateRateLimitAndThrottle(context);
   if (rateRejection) return { apiKey, apiKeyInfo, rejection: rateRejection };
 
+  admitOpenWebUiUsageKey(apiKeyInfo.id);
   return { apiKey, apiKeyInfo, rejection: null };
 }
