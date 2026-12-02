@@ -1,0 +1,68 @@
+name: House usage image qualification
+
+on:
+  push:
+    branches: [test/house-usage-candidate-20261202]
+    paths:
+      - .github/workflows/house-usage-image-check.yml
+      - scripts/ci/house-usage-image-qualification.py
+      - scripts/ci/house-usage-image-fixture.cjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: house-usage-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    env:
+      CANDIDATE_COMMIT: 16386b289796df4bd6793bcdfc7591ab26f347a7
+      BASE_COMMIT: ada36d30ee45a8aa815ca52666e1cc915d42e41d
+      BASE_IMAGE: ghcr.io/${{ github.repository_owner }}/omniroute@sha256:10faf86b9b8066290f7b9f5d6bd1bf9b0cb74a372b976ff1a287ad3fa06d4e61
+      CI_IMAGE: house-usage-qualification:${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CANDIDATE_COMMIT }}
+          path: candidate-source
+          persist-credentials: false
+      - name: Verify the build context is the reviewed merge commit
+        run: |
+          test "$(git -C candidate-source rev-parse HEAD)" = "$CANDIDATE_COMMIT"
+          test -z "$(git -C candidate-source status --porcelain)"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Build a runner-local image without publishing it
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: candidate-source
+          file: candidate-source/Dockerfile
+          target: runner-cli
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ env.CI_IMAGE }}
+          build-args: |
+            OMNIROUTE_BUILD_MEMORY_MB=8192
+            OMNIROUTE_BUILD_WORKERS=2
+            OMNIROUTE_USE_TURBOPACK=0
+          labels: org.opencontainers.image.revision=${{ env.CANDIDATE_COMMIT }}
+          cache-from: type=gha,scope=house-cumulative-amd64
+      - name: Rehearse usage migration, replay and snapshot rollback
+        env:
+          QUALIFICATION_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 scripts/ci/house-usage-image-qualification.py
+      - name: Keep only the synthetic qualification receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: house-usage-image-qualification
+          path: house-usage-image-report.json
+          if-no-files-found: warn
+          retention-days: 7
