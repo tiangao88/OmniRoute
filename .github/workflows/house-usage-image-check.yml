@@ -2,7 +2,7 @@ name: House usage image qualification
 
 on:
   push:
-    branches: [test/house-usage-candidate-20261202]
+    branches: [release/house-usage-image-20261203]
     paths:
       - .github/workflows/house-usage-image-check.yml
       - scripts/ci/house-usage-image-qualification.py
@@ -17,8 +17,12 @@ concurrency:
 
 jobs:
   image:
+    if: github.repository == 'tiangao88/OmniRoute'
     runs-on: ubuntu-latest
     timeout-minutes: 65
+    permissions:
+      contents: read
+      packages: write
     env:
       CANDIDATE_COMMIT: 16386b289796df4bd6793bcdfc7591ab26f347a7
       BASE_COMMIT: ada36d30ee45a8aa815ca52666e1cc915d42e41d
@@ -34,9 +38,16 @@ jobs:
           path: candidate-source
           persist-credentials: false
       - name: Verify the build context is the reviewed merge commit
+        shell: bash
         run: |
           test "$(git -C candidate-source rev-parse HEAD)" = "$CANDIDATE_COMMIT"
           test -z "$(git -C candidate-source status --porcelain)"
+          git -C candidate-source fetch --no-tags --depth=1 origin "$BASE_COMMIT"
+          migration=src/lib/db/migrations/20261202193000_usage_history_end_user_id.sql
+          inventory="$(git -C candidate-source diff --name-status "$BASE_COMMIT" "$CANDIDATE_COMMIT" -- \
+            Dockerfile package.json package-lock.json src/lib/db/migrations src/lib/db/migrationRunner src/lib/db/migrationRunner.ts)"
+          test "$inventory" = "$(printf 'A\t%s' "$migration")"
+          printf 'e2cd347f34ad56e0e7601caa08746975faa17ca5cfdb5ae6968d65ededf155f1  candidate-source/%s\n' "$migration" | sha256sum --check
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
       - name: Build a runner-local image without publishing it
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
@@ -58,6 +69,35 @@ jobs:
         env:
           QUALIFICATION_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: python3 scripts/ci/house-usage-image-qualification.py
+      - name: Publish only the successfully qualified image
+        if: github.ref == 'refs/heads/release/house-usage-image-20261203'
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          repository="ghcr.io/${GITHUB_REPOSITORY_OWNER}/omniroute"
+          tag="3.8.54-house-cumulative-${CANDIDATE_COMMIT:0:10}"
+          reference="$repository:$tag"
+          test "$(docker image inspect "$CI_IMAGE" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$CANDIDATE_COMMIT"
+          export DOCKER_CONFIG
+          DOCKER_CONFIG="$(mktemp -d "${RUNNER_TEMP}/house-registry.XXXXXXXX")"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          if lookup="$(docker manifest inspect "$reference" 2>&1)"; then
+            echo 'This source-specific tag already exists; refusing to overwrite it.'
+            exit 1
+          fi
+          if ! grep -Eiq 'manifest unknown|no such manifest' <<<"$lookup"; then
+            echo 'Registry lookup did not prove the tag is absent.'
+            exit 1
+          fi
+          docker image tag "$CI_IMAGE" "$reference"
+          publication="$(docker image push "$reference")"
+          digest="$(sed -nE 's/.*digest: (sha256:[a-f0-9]{64}).*/\1/p' <<<"$publication")"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          image_id="$(docker image inspect "$CI_IMAGE" --format '{{.Id}}')"
+          docker manifest inspect "$repository@$digest" | jq -e --arg image_id "$image_id" '.config.digest == $image_id' >/dev/null
+          printf 'Published qualified image: `%s@%s`\n\nSource: `%s`\n' "$reference" "$digest" "$CANDIDATE_COMMIT" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Keep only the synthetic qualification receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
