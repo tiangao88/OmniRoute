@@ -122,7 +122,16 @@ export function withOpenWebUiUsageActor<Args extends unknown[], Result>(
     if (privateHeaders.length) {
       const headers = new Headers(request.headers);
       for (const name of privateHeaders) headers.delete(name);
-      clean = new Request(request, { headers });
+      // The server adapter can supply a Request from a different Fetch implementation.
+      // Construct from its URL instead of relying on the constructor's Request brand check.
+      const init: RequestInit & { duplex: "half" } = {
+        method: request.method,
+        headers,
+        body: request.body,
+        signal: request.signal,
+        duplex: "half",
+      };
+      clean = new Request(request.url, init);
     }
     const policy = assertion ? readOpenWebUiUsagePolicy() : null;
     const userId =
