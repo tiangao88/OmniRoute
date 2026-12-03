@@ -19,16 +19,19 @@ image = os.environ["CI_IMAGE"]
 baseline = os.environ["BASE_IMAGE"]
 baseline_source = os.environ["BASE_COMMIT"]
 source = os.environ["CANDIDATE_COMMIT"]
+published = os.environ["PUBLISHED_IMAGE"]
 assert image == "house-usage-qualification:" + run_id
 assert re.fullmatch(r"ghcr\.io/tiangao88/omniroute@sha256:[a-f0-9]{64}", baseline)
 assert re.fullmatch(r"[a-f0-9]{40}", source)
 assert re.fullmatch(r"[a-f0-9]{40}", baseline_source)
+assert re.fullmatch(r"ghcr\.io/tiangao88/omniroute@sha256:[a-f0-9]{64}", published)
 
 owned = []
 fixture_source = Path(__file__).with_name("house-usage-image-fixture.cjs").read_text()
 report_file = Path("house-usage-image-report.json")
 report = {
     "source": source, "baselineSource": baseline_source, "baseline": baseline,
+    "candidateRegistryImage": published,
     "network": "none", "imagePublished": False, "deployment": False,
     "paidModelCalls": 0, "checks": [],
 }
