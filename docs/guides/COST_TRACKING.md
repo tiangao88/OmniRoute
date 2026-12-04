@@ -301,6 +301,21 @@ noted.
 | `GET`  | `/api/usage/quota`       | Provider quota status.                                                                                                                                   |
 | `GET`  | `/api/usage/proxy-logs`  | Proxy request logs.                                                                                                                                      |
 
+For a bounded full analytics report, `includeRequestEndpointUsage=true` adds
+`requestEndpointUsage: { version: 1, rows }` to the same response. Each row
+contains `endpoint`, `provider`, `rawModel`, `requests`, `totalTokens`, `cost`
+in USD, and `successfulRequests`. Use the recorded endpoint to distinguish
+uses of the same model, and model metadata when the endpoint is null.
+Only reviewed endpoint labels are returned, never raw request URLs or payloads.
+
+The split follows the report's time window, key selectors and flat-rate cost
+mode. Unknown endpoints, older summaries and pricing cohorts that cannot be
+split without changing costs retain their totals with a null endpoint.
+Older summaries also use null for unknown success counts. The optional
+projection is omitted for unbounded windows, oversized splits, or totals
+that cannot be reconciled. The current authentication requirements and other
+analytics fields are unchanged. No request logs are needed.
+
 ### Budgets
 
 | Method | Endpoint                 | Purpose                                                                        |

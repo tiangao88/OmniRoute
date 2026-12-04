@@ -18,6 +18,8 @@ export type AnalyticsParams = Record<string, string>;
 export interface BuildUnifiedSourceOptions {
   /** Timestamped records only; UTC daily summaries cannot be rebucketed. */
   rawOnly?: boolean;
+  /** Opt-in internal column used only by the recorded endpoint cost projection. */
+  includeRequestEndpointUsage?: boolean;
   /** ISO-8601 timestamp lower bound (e.g. "2024-01-01T00:00:00.000Z"). Null = all time. */
   sinceIso: string | null;
   /** ISO-8601 timestamp upper bound. Null = no upper bound. */
@@ -124,6 +126,7 @@ export function buildUnifiedSource(opts: BuildUnifiedSourceOptions): UnifiedSour
   const unifiedSource = needsAggregated
     ? `(
         SELECT
+          ${opts.includeRequestEndpointUsage ? "endpoint AS request_endpoint," : ""}
           timestamp,
           provider,
           model,
@@ -150,6 +153,7 @@ export function buildUnifiedSource(opts: BuildUnifiedSourceOptions): UnifiedSour
         ${rawWhere}
         UNION ALL
         SELECT
+          ${opts.includeRequestEndpointUsage ? "NULL AS request_endpoint," : ""}
           date || 'T12:00:00.000Z' as timestamp,
           provider,
           model,
@@ -176,6 +180,7 @@ export function buildUnifiedSource(opts: BuildUnifiedSourceOptions): UnifiedSour
         ${aggWhere}
        )`
     : `(SELECT
+          ${opts.includeRequestEndpointUsage ? "endpoint AS request_endpoint," : ""}
           timestamp, provider, model,
           tokens_input, tokens_output,
           tokens_cache_read, tokens_cache_creation, tokens_reasoning,

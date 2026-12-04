@@ -13,9 +13,6 @@ import {
 import {
   buildUnifiedSource,
   buildPresetUnifiedSource,
-  getUsageSummary,
-  getDailyUsage,
-  getDailyCostRows,
   getHeatmapRows,
   getModelUsageRows,
   getProviderCostRows,
@@ -30,6 +27,8 @@ import {
   getPresetCostModelRows,
   hasUtcSummaryHistory,
 } from "@/lib/db/usageAnalytics";
+import { readUsageCostWindow } from "@/lib/db/usageAnalytics/requestEndpointUsage";
+import { buildRequestEndpointUsage } from "@/lib/usage/analyticsRequestEndpoints";
 import { getFallbackStats, getErrorTypeBreakdown } from "@/lib/db/callLogStats";
 import { buildByProviderRows } from "@/lib/usage/providerDisplayNames";
 import {
@@ -160,6 +159,9 @@ async function computeAnalyticsResponse(
         { status: 400 }
       );
     }
+    const includeRequestEndpointUsage =
+      searchParams.getAll("includeRequestEndpointUsage").join() === "true" &&
+      validParisWindow(reporting.sinceIso, reporting.untilIso);
     const presetsParam = searchParams.get("presets");
 
     const apiKeys = await getApiKeys();
@@ -217,6 +219,7 @@ async function computeAnalyticsResponse(
       apiKeyWhere,
       apiKeyParams: apiKeyParamEntries,
       rawOnly: timeZone !== "UTC",
+      includeRequestEndpointUsage,
     });
 
     // Fetch pricing data for cost calculation (no rows loaded)
@@ -263,13 +266,11 @@ async function computeAnalyticsResponse(
       return NextResponse.json({ byApiKey });
     }
 
-    const summaryRow = getUsageSummary(unifiedSource, unifiedParams) as unknown as Record<
-      string,
-      unknown
-    >;
-
-    const dailyRows = getDailyUsage(unifiedSource, unifiedParams, reporting);
-    const dailyCostRows = getDailyCostRows(unifiedSource, unifiedParams, reporting);
+    const { summaryRow, dailyRows, dailyCostRows, endpointCostRows } = readUsageCostWindow(
+      { unifiedSource, unifiedParams },
+      reporting,
+      includeRequestEndpointUsage
+    );
 
     const heatmapEnd = timeZone === "UTC" ? new Date() : new Date(reporting.untilIso);
     const heatmapStart = new Date(heatmapEnd);
@@ -412,13 +413,8 @@ async function computeAnalyticsResponse(
     const dailyByModelMap: Record<string, Record<string, number>> = {};
     const allModels = new Set<string>();
 
-    const dailyCostByDate = new Map<string, number>();
-    for (const row of dailyCostRows) {
-      const date = toStringValue(row.date);
-      if (!date) continue;
-
-      // Calculate costs
-      const cost = computeUsageRowCost(
+    const priceDaily = (row: object) =>
+      computeUsageRowCost(
         row,
         pricingByProvider,
         PROVIDER_ID_TO_ALIAS,
@@ -427,7 +423,11 @@ async function computeAnalyticsResponse(
         !includeFlatRateEstimates,
         pricingContext
       );
-      dailyCostByDate.set(date, (dailyCostByDate.get(date) || 0) + cost);
+    const dailyCostByDate = new Map<string, number>();
+    for (const row of dailyCostRows) {
+      const date = toStringValue(row.date);
+      if (!date) continue;
+      dailyCostByDate.set(date, (dailyCostByDate.get(date) || 0) + priceDaily(row));
 
       // Group tokens by model for the day
       const model = normalizeModelName(row.model as string);
@@ -715,6 +715,12 @@ async function computeAnalyticsResponse(
       },
       summary,
       dailyTrend,
+      requestEndpointUsage: buildRequestEndpointUsage(
+        dailyCostRows,
+        endpointCostRows,
+        priceDaily,
+        summary
+      ),
       activityMap,
       byModel,
       byProvider,
