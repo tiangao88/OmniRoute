@@ -4647,6 +4647,18 @@ paths:
             type: string
             enum: [day, week, month]
             default: day
+        - name: includeRequestEndpointUsage
+          in: query
+          description: >-
+            Opt in to requestEndpointUsage version 1 for a finite window of at most
+            366 days. Its aggregate rows partition the same requests, tokens and
+            costs by recorded endpoint, provider and model. Older, unknown or
+            non-reconcilable endpoint slices use a null endpoint. The optional
+            projection is omitted if it cannot be produced within the size and
+            reconciliation limits. Existing analytics authorization still applies.
+          schema:
+            type: boolean
+            default: false
         - name: view
           in: query
           description: >-

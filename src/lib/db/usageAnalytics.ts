@@ -27,7 +27,7 @@ export type {
  * stored cost plus these tokens priced, so a row with a provider-reported cost is
  * never priced a second time.
  */
-const UNIFIED_COST_TOKEN_SUMS = `
+export const UNIFIED_COST_TOKEN_SUMS = `
         COALESCE(SUM(cost_tokens_input), 0) as costPromptTokens,
         COALESCE(SUM(cost_tokens_output), 0) as costCompletionTokens,
         COALESCE(SUM(cost_tokens_cache_read), 0) as costCacheReadTokens,
