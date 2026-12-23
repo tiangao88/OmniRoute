@@ -448,8 +448,10 @@ export const comboCapabilityRoutesSchema = z
     const supported = new Set<string>(COMBO_NON_CHAT_STRATEGIES);
     for (const endpoint of COMBO_ENDPOINTS) {
       const route = routes[endpoint];
-      rejectConfirmedOverloadDefault(route?.config, [endpoint, "config"], ctx);
+      // routes.chat is a persistence mirror of the top-level Chat plan, never a
+      // second plan source, so it may carry the top-level option.
       if (endpoint === "chat") continue;
+      rejectConfirmedOverloadDefault(route?.config, [endpoint, "config"], ctx);
       if (route && !supported.has(route.strategy)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -489,25 +491,56 @@ export function requiresQuotaOnlyComboRefExecute(value: QuotaOnlyComboRefState):
   );
 }
 
-function validateConfirmedOverloadPlan(
-  value: QuotaOnlyComboRefState & { routes?: { chat?: unknown } | null },
-  ctx: z.RefinementCtx
-) {
-  if (value.config?.fallbackOnlyOnConfirmedOverload !== true) return;
-  if (
-    (value.strategy !== undefined && value.strategy !== "priority") ||
-    (value.models !== undefined &&
-      (value.models.length !== 2 ||
-        !value.models.every((step) => typeof step === "object" && step.kind === "model"))) ||
-    value.routes?.chat != null
-  ) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message:
-        "Confirmed-overload fallback requires two explicit model targets in a top-level priority chat plan.",
-      path: ["config", "fallbackOnlyOnConfirmedOverload"],
-    });
+const CONFIRMED_OVERLOAD_PLAN_MESSAGE =
+  "Confirmed-overload fallback requires two explicit model targets in a top-level priority chat plan.";
+
+/**
+ * The persisted-plan invariant for config.fallbackOnlyOnConfirmedOverload.
+ * Partial updates pass `complete: false` (unknown fields are left out); the
+ * update route validates the merged record with `complete: true`.
+ */
+function isConfirmedOverloadModelStep(step: unknown): boolean {
+  if (step === null || typeof step !== "object") return false;
+  const candidate = step as { kind?: unknown; model?: unknown };
+  return (
+    candidate.kind === "model" &&
+    typeof candidate.model === "string" &&
+    candidate.model.trim().length > 0
+  );
+}
+
+export function confirmedOverloadPlanError(
+  value: {
+    strategy?: unknown;
+    models?: unknown;
+    config?: { fallbackOnlyOnConfirmedOverload?: unknown } | null;
+  },
+  options: { complete?: boolean } = {}
+): string | null {
+  if (value.config?.fallbackOnlyOnConfirmedOverload !== true) return null;
+  if (value.strategy != null && value.strategy !== "priority") {
+    return CONFIRMED_OVERLOAD_PLAN_MESSAGE;
   }
+  const requireModels = options.complete === true || value.models !== undefined;
+  if (
+    requireModels &&
+    (!Array.isArray(value.models) ||
+      value.models.length !== 2 ||
+      !value.models.every(isConfirmedOverloadModelStep))
+  ) {
+    return CONFIRMED_OVERLOAD_PLAN_MESSAGE;
+  }
+  return null;
+}
+
+function validateConfirmedOverloadPlan(value: QuotaOnlyComboRefState, ctx: z.RefinementCtx) {
+  const message = confirmedOverloadPlanError(value);
+  if (!message) return;
+  ctx.addIssue({
+    code: z.ZodIssueCode.custom,
+    message,
+    path: ["config", "fallbackOnlyOnConfirmedOverload"],
+  });
 }
 
 function rejectConfirmedOverloadDefault(

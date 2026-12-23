@@ -159,3 +159,117 @@ test("PUT keeps an existing routes.chat mirror synchronized with top-level Chat 
   assert.equal(stored.routes?.chat?.config?.maxRetries, 2);
   assert.equal(stored.routes?.music?.models?.[0]?.model, "music_v1");
 });
+
+test("PUT validates the merged confirmed-overload plan on partial updates", async () => {
+  const combo = await combosDb.createCombo({
+    name: "overload-update-combo",
+    strategy: "priority",
+    config: { fallbackOnlyOnConfirmedOverload: true },
+    models: [
+      { provider: "openai", model: "gpt-4o" },
+      { provider: "openai", model: "gpt-4o-mini" },
+    ],
+  });
+  assert.ok(combo?.id);
+
+  const wrongStrategy = await comboRoute.PUT(put(combo.id, { strategy: "weighted" }), {
+    params: Promise.resolve({ id: combo.id }),
+  });
+  assert.equal(wrongStrategy.status, 400, await wrongStrategy.clone().text());
+
+  const singleModel = await comboRoute.PUT(
+    put(combo.id, { models: [{ provider: "openai", model: "gpt-4o" }] }),
+    { params: Promise.resolve({ id: combo.id }) }
+  );
+  assert.equal(singleModel.status, 400, await singleModel.clone().text());
+
+  const stored = (await combosDb.getComboById(combo.id)) as {
+    strategy?: string;
+    models?: Array<{ model?: string }>;
+    config?: { fallbackOnlyOnConfirmedOverload?: boolean };
+  };
+  assert.equal(stored.strategy, "priority");
+  assert.equal(stored.models?.length, 2);
+  assert.equal(stored.config?.fallbackOnlyOnConfirmedOverload, true);
+
+  const unrelated = await comboRoute.PUT(put(combo.id, { isHidden: true }), {
+    params: Promise.resolve({ id: combo.id }),
+  });
+  assert.equal(unrelated.status, 200, await unrelated.clone().text());
+});
+
+test("PUT accepts routes.chat as the canonical Chat update when enabling confirmed-overload fallback", async () => {
+  const combo = await combosDb.createCombo({
+    name: "overload-route-chat-combo",
+    strategy: "priority",
+    models: [{ provider: "openai", model: "gpt-4o" }],
+  });
+  assert.ok(combo?.id);
+
+  const response = await comboRoute.PUT(
+    put(combo.id, {
+      routes: {
+        chat: {
+          strategy: "priority",
+          models: [
+            { provider: "openai", model: "gpt-4o" },
+            { provider: "anthropic", model: "claude-sonnet-5" },
+          ],
+          config: { fallbackOnlyOnConfirmedOverload: true },
+        },
+      },
+    }),
+    { params: Promise.resolve({ id: combo.id }) }
+  );
+  assert.equal(response.status, 200, await response.clone().text());
+
+  const stored = (await combosDb.getComboById(combo.id)) as {
+    strategy?: string;
+    models?: Array<{ model?: string }>;
+    config?: { fallbackOnlyOnConfirmedOverload?: boolean };
+    routes?: { chat?: { config?: { fallbackOnlyOnConfirmedOverload?: boolean } } };
+  };
+  assert.equal(stored.strategy, "priority");
+  assert.equal(stored.config?.fallbackOnlyOnConfirmedOverload, true);
+  assert.deepEqual(
+    stored.models?.map((step) => step.model),
+    ["openai/gpt-4o", "anthropic/claude-sonnet-5"]
+  );
+  assert.equal(stored.routes?.chat?.config?.fallbackOnlyOnConfirmedOverload, true);
+});
+
+test("PUT config-only enablement succeeds on a combo with a routes.chat mirror", async () => {
+  const combo = await combosDb.createCombo({
+    name: "overload-config-mirror-combo",
+    strategy: "priority",
+    config: { maxRetries: 1 },
+    models: [
+      { provider: "openai", model: "gpt-4o" },
+      { provider: "openai", model: "gpt-4o-mini" },
+    ],
+    routes: {
+      chat: {
+        strategy: "priority",
+        config: { maxRetries: 1 },
+        models: [
+          { provider: "openai", model: "gpt-4o" },
+          { provider: "openai", model: "gpt-4o-mini" },
+        ],
+      },
+    },
+  });
+  assert.ok(combo?.id);
+
+  const response = await comboRoute.PUT(
+    put(combo.id, { config: { fallbackOnlyOnConfirmedOverload: true } }),
+    { params: Promise.resolve({ id: combo.id }) }
+  );
+  assert.equal(response.status, 200, await response.clone().text());
+
+  const stored = (await combosDb.getComboById(combo.id)) as {
+    config?: { fallbackOnlyOnConfirmedOverload?: boolean };
+    routes?: { chat?: { config?: { fallbackOnlyOnConfirmedOverload?: boolean } } };
+  };
+  assert.equal(stored.config?.fallbackOnlyOnConfirmedOverload, true);
+  assert.equal(stored.routes?.chat?.config?.fallbackOnlyOnConfirmedOverload, true);
+});

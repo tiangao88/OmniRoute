@@ -120,6 +120,8 @@ export type AttemptLoopDeps = {
   cliproxyManagementHealthCache?: CliproxyManagementHealthCache;
   signal?: AbortSignal | null;
   body: Record<string, unknown>;
+  /** Count already spent before an isolated fallback leg (backup starts at 1). */
+  fallbackAttemptOffset?: number;
   startTime: number;
   /** Shares the existing request wait limits with an inline, already-authorized retry. */
   retryCooldownWait?: {

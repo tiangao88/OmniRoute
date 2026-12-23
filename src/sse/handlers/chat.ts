@@ -87,6 +87,7 @@ import { resolveCcDiscoveryAliasStrip } from "@/lib/ccDiscoveryAliasResolve";
 import { handleComboChat, shouldSkipConnDisable } from "@omniroute/open-sse/services/combo.ts";
 import {
   dispatchComboWithOverloadFallback,
+  filterConfirmedOverloadFallbackForReasoning,
   resolveGlobalComboFallbackModel,
   shouldReturnConfirmedOverload,
   usesConfirmedOverloadFallback,
@@ -1278,12 +1279,12 @@ async function handleAdmittedChat(
   let { combo } = comboRouting;
   if (combo) {
     const { comboPolicyName, isVirtualAutoCombo } = comboRouting;
-    const confirmedOverloadOnly = usesConfirmedOverloadFallback(combo);
     if (reasoningDecision) {
       const filtered = filterReasoningCombo(combo, reasoningDecision);
       if (filtered instanceof Response) return filtered;
-      combo = filtered;
+      combo = filterConfirmedOverloadFallbackForReasoning(combo, filtered);
     }
+    const confirmedOverloadOnly = usesConfirmedOverloadFallback(combo);
     const [settings, allCombos] = await Promise.all([
       getCachedSettings().catch(() => ({})),
       getCombosCachedForChat(),

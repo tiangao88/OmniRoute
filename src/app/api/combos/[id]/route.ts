@@ -14,6 +14,7 @@ import { resolveCanonicalProviderModel } from "@omniroute/open-sse/services/mode
 import { updateComboSchema } from "@/shared/validation/schemas";
 import {
   RESERVED_COMBO_NAME_MESSAGE,
+  confirmedOverloadPlanError,
   requiresQuotaOnlyComboRefExecute,
 } from "@/shared/validation/schemas/combo";
 import { isValidationFailure, validateBody } from "@/shared/validation/helpers";
@@ -318,6 +319,20 @@ export async function PUT(request, { params }) {
         {
           firstField: "config.nestedComboMode",
           firstMessage: "Quota-only combo references require nestedComboMode execute",
+        },
+        request
+      );
+    }
+    const overloadPlanError = confirmedOverloadPlanError(nextComboState as never, {
+      complete: true,
+    });
+    if (overloadPlanError) {
+      return comboErrorResponse(
+        "COMBO_002",
+        400,
+        {
+          firstField: "config.fallbackOnlyOnConfirmedOverload",
+          firstMessage: overloadPlanError,
         },
         request
       );

@@ -3,7 +3,12 @@ import type { ComboLike } from "../services/combo/types.ts";
 import { isNoReplayResponse } from "./noReplayResponse.ts";
 
 type JsonRecord = Record<string, unknown>;
-const attempts = new AsyncLocalStorage<{ dispatched: boolean; confirmed: boolean }>();
+type ConfirmedOverloadAttempt = {
+  dispatched: boolean;
+  confirmed: boolean;
+  fallback: boolean;
+};
+const attempts = new AsyncLocalStorage<ConfirmedOverloadAttempt>();
 const MAX_PROBE_BYTES = 64 * 1024;
 const MAX_PROBE_MS = 10_000;
 const ENVELOPE_FIELDS = new Set([
@@ -42,7 +47,15 @@ export function currentAttemptConfirmedOverload(): boolean {
   return attempts.getStore()?.confirmed === true;
 }
 
-function isModelStep(value: unknown): boolean {
+export function hasConfirmedOverloadAttemptContext(): boolean {
+  return attempts.getStore() != null;
+}
+
+export function isConfirmedOverloadBackupLeg(): boolean {
+  return attempts.getStore()?.fallback === true;
+}
+
+export function isConfirmedOverloadModelStep(value: unknown): boolean {
   const step = record(value);
   return step?.kind === "model" && typeof step.model === "string" && step.model.trim() !== "";
 }
@@ -72,17 +85,19 @@ function isolatedTarget(combo: ComboLike, target: unknown): ComboLike {
  * model authorization and admission. No second leg is visible to the normal
  * retry ladder, so a skipped primary or a policy failure cannot trigger it.
  */
+export type ConfirmedOverloadLeg = { backup: boolean };
+
 export async function runConfirmedOverloadFallback(
   combo: ComboLike,
-  run: (combo: ComboLike) => Promise<Response>,
+  run: (combo: ComboLike, leg: ConfirmedOverloadLeg) => Promise<Response>,
   signal?: AbortSignal | null
 ): Promise<Response> {
-  if (!usesConfirmedOverloadFallback(combo)) return run(combo);
+  if (!usesConfirmedOverloadFallback(combo)) return run(combo, { backup: false });
   if (
-    combo.strategy !== "priority" ||
+    (combo.strategy != null && combo.strategy !== "priority") ||
+    !Array.isArray(combo.models) ||
     combo.models.length !== 2 ||
-    !combo.models.every(isModelStep) ||
-    record(combo.routes)?.chat != null
+    !combo.models.every(isConfirmedOverloadModelStep)
   ) {
     return Response.json(
       {
@@ -95,8 +110,10 @@ export async function runConfirmedOverloadFallback(
     );
   }
   const [primary, backup] = combo.models;
-  const first = { dispatched: false, confirmed: false };
-  const response = await attempts.run(first, () => run(isolatedTarget(combo, primary)));
+  const first: ConfirmedOverloadAttempt = { dispatched: false, confirmed: false, fallback: false };
+  const response = await attempts.run(first, () =>
+    run(isolatedTarget(combo, primary), { backup: false })
+  );
   if (
     response.status !== 503 ||
     !first.confirmed ||
@@ -106,8 +123,8 @@ export async function runConfirmedOverloadFallback(
     return response;
 
   void response.body?.cancel().catch(() => undefined);
-  return attempts.run({ dispatched: false, confirmed: false }, () =>
-    run(isolatedTarget(combo, backup))
+  return attempts.run({ dispatched: false, confirmed: false, fallback: true }, () =>
+    run(isolatedTarget(combo, backup), { backup: true })
   );
 }
 

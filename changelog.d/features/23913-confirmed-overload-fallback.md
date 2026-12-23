@@ -1,0 +1,1 @@
+- **feat(sse):** Add opt-in fallback after confirmed upstream overload for two-model priority combos ([#23913](https://github.com/cheaper-inference/OmniRoute/pull/23913)) — thanks @tiangao88

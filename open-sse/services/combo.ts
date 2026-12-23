@@ -905,6 +905,8 @@ async function handleComboChatInner({
   endpointCapability = "chat",
   scheduleTime = Date.now(),
   hasScheduleExclusions = false,
+  comboStartedAt,
+  fallbackAttemptOffset = 0,
 }: HandleComboChatOptions): Promise<Response> {
   hiddenModelsByProvider ??= await getHiddenChatModels();
   const handleSingleModel = withComboServiceTier(dispatchSingleModel, combo);
@@ -1370,11 +1372,11 @@ async function handleComboChatInner({
     ),
   };
   const comboTimeoutMs = config.comboTimeoutMs || 0;
-  const comboStartTime = Date.now();
+  const comboStartTime = comboStartedAt ?? Date.now();
 
   const state: AttemptLoopState = {
     orderedTargets,
-    fallbackCount: 0,
+    fallbackCount: fallbackAttemptOffset,
     deadlineFailures: 0,
     recordedAttempts: 0,
     comboErrors: [],
@@ -1429,6 +1431,7 @@ async function handleComboChatInner({
     perTargetAdmission,
     signal,
     body: body as Record<string, unknown>,
+    fallbackAttemptOffset,
     startTime: comboStartTime,
     releaseStickyPinOnFailure,
     clearStaleLKGP,

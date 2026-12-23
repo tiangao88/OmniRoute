@@ -136,7 +136,10 @@ import {
 import { isEmptyStreamSiblingRecoveryEnabled } from "../streamRecovery.ts";
 import { waitForCooldownAwareRetry } from "../../../src/sse/services/cooldownAwareRetry.ts";
 import { isVertexSharedCapacityResponse } from "../vertexSharedCapacity.ts";
-import { currentAttemptConfirmedOverload } from "../../utils/confirmedOverloadFallback.ts";
+import {
+  currentAttemptConfirmedOverload,
+  isConfirmedOverloadBackupLeg,
+} from "../../utils/confirmedOverloadFallback.ts";
 
 /**
  * Executes an admitted target with configured retries and response validation. Returns a
@@ -304,14 +307,16 @@ export async function executeTargetAttempt(
     }
 
     // Universal handoff: inject on model change only when i === 0. A fallback
-    // target (i > 0) serves the SAME client request the failed primary target
-    // would have served, with the original messages already intact -- there is
-    // nothing to hand off, since the client never saw the earlier target fail.
-    // Injecting a handoff note there replaces real context with a context-free
-    // note, which weaker fallback models have been observed treating as license
-    // to fabricate content instead of answering the request (#12227 follow-up).
+    // target (i > 0, or the isolated confirmed-overload backup leg) serves the
+    // SAME client request the failed primary target would have served, with the
+    // original messages already intact -- there is nothing to hand off, since
+    // the client never saw the earlier target fail. Injecting a handoff note
+    // there replaces real context with a context-free note, which weaker
+    // fallback models have been observed treating as license to fabricate
+    // content instead of answering the request (#12227 follow-up).
     if (
       i === 0 &&
+      !isConfirmedOverloadBackupLeg() &&
       universalHandoffConfig.enabled &&
       handoffSessionId &&
       !(deps.body as Record<string, unknown>)?.[SKIP_UNIVERSAL_HANDOFF_FLAG]
@@ -740,14 +745,14 @@ export async function executeTargetAttempt(
             target.connectionId ?? undefined
           );
         }
-        // i === 0 only: a same-request fallback target (i > 0) never
-        // needs a summary generated for it -- see the injection-site
-        // comment above. The row recorded above stays
+        // i === 0 only (excluding the isolated confirmed-overload backup leg):
+        // a same-request fallback target never needs a summary generated for it
+        // -- see the injection-site comment above. The row recorded above stays
         // unconditional regardless of i: it must reflect whichever
         // model actually served THIS response, since the next
         // request's i === 0 comparison depends on that being
         // accurate even when this response came from a fallback.
-        if (i === 0 && prevModel && prevModel !== modelStr) {
+        if (i === 0 && !isConfirmedOverloadBackupLeg() && prevModel && prevModel !== modelStr) {
           const handoffSourceMessages =
             Array.isArray(deps.body?.messages) && deps.body.messages.length > 0
               ? deps.body.messages

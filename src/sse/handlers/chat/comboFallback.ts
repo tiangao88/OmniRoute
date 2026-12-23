@@ -1,7 +1,12 @@
-import type { HandleComboChatOptions } from "@omniroute/open-sse/services/combo/types.ts";
+import type {
+  ComboLike,
+  HandleComboChatOptions,
+} from "@omniroute/open-sse/services/combo/types.ts";
 import {
   currentAttemptConfirmedOverload,
+  isConfirmedOverloadModelStep,
   runConfirmedOverloadFallback,
+  usesConfirmedOverloadFallback,
 } from "@omniroute/open-sse/utils/confirmedOverloadFallback.ts";
 import { isMarkedLocalProcessPressureResponse } from "@omniroute/open-sse/utils/localPressureResponse.ts";
 import { isNoReplayResponse } from "@omniroute/open-sse/utils/noReplayResponse.ts";
@@ -17,11 +22,47 @@ export function dispatchComboWithOverloadFallback(
   dispatch: (options: HandleComboChatOptions) => Promise<Response>,
   options: HandleComboChatOptions & { correlationId?: string }
 ): Promise<Response> {
+  const confirmedOverload = usesConfirmedOverloadFallback(options.combo);
+  const comboStartedAt = confirmedOverload ? (options.comboStartedAt ?? Date.now()) : undefined;
   return runConfirmedOverloadFallback(
     options.combo,
-    (combo) => dispatch({ ...options, combo }),
+    (combo, leg) =>
+      dispatch({
+        ...options,
+        combo,
+        ...(comboStartedAt != null ? { comboStartedAt } : {}),
+        fallbackAttemptOffset: confirmedOverload && leg.backup ? 1 : 0,
+      }),
     options.signal
   );
+}
+
+/**
+ * A reasoning policy may remove one target from a valid stored pair before
+ * dispatch. That is a per-request eligibility result, not a malformed stored
+ * plan: let the surviving target run normally instead of failing the runtime
+ * plan-shape guard with 400.
+ */
+export function filterConfirmedOverloadFallbackForReasoning(
+  original: ComboLike,
+  filtered: ComboLike
+): ComboLike {
+  if (!usesConfirmedOverloadFallback(original)) return filtered;
+  const originalModels = original.models;
+  const validPlan =
+    (original.strategy == null || original.strategy === "priority") &&
+    Array.isArray(originalModels) &&
+    originalModels.length === 2 &&
+    originalModels.every(isConfirmedOverloadModelStep);
+  if (!validPlan) return filtered;
+  if (Array.isArray(filtered.models) && filtered.models.length === 2) return filtered;
+  return {
+    ...filtered,
+    config: {
+      ...(filtered.config ?? {}),
+      fallbackOnlyOnConfirmedOverload: false,
+    },
+  };
 }
 
 type GlobalFallbackOptions = {

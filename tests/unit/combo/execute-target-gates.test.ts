@@ -342,6 +342,31 @@ test("#13694 control: recent persisted unavailable label still skips", async () 
   assert.equal(decision.kind, "skip");
 });
 
+test("fallbackAttemptOffset shifts fallbackAttempts for an isolated backup leg", async () => {
+  const { evaluateExecuteTargetGates } =
+    await import("../../../open-sse/services/combo/executeTargetGates.ts");
+  const target = modelTarget({ executionKey: "ek-offset", stepId: "s-offset" });
+  const state = emptyState({
+    orderedTargets: [target],
+    fallbackCount: 1,
+    abortControllers: new Map([[0, new AbortController()]]),
+  });
+  const decision = await evaluateExecuteTargetGates({
+    index: 0,
+    state,
+    deps: baseDeps({ fallbackAttemptOffset: 1 }),
+  });
+  assert.equal(decision.kind, "proceed");
+  if (decision.kind === "proceed") {
+    assert.equal(
+      (decision.targetForAttempt as ResolvedComboTarget & { fallbackAttempts?: number })
+        .fallbackAttempts,
+      1
+    );
+  }
+  assert.equal(state.fallbackCount, 1);
+});
+
 test("injection: dropping fallbackAttempts from targetForAttempt goes red", async () => {
   const { evaluateExecuteTargetGates } =
     await import("../../../open-sse/services/combo/executeTargetGates.ts");

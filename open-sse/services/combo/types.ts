@@ -167,6 +167,10 @@ export type HandleComboChatOptions = {
   invocationId?: string;
   body: Record<string, unknown>;
   combo: ComboLike;
+  /** Internal: request start preserved across isolated confirmed-overload legs. */
+  comboStartedAt?: number;
+  /** Internal: fallback attempts already spent before an isolated leg (backup starts at 1). */
+  fallbackAttemptOffset?: number;
   handleSingleModel: HandleSingleModel;
   isModelAvailable?: IsModelAvailable;
   log: ComboLogger;

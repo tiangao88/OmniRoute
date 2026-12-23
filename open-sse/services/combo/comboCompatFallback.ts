@@ -32,6 +32,8 @@ export interface CompatFallbackContext {
   log: ComboLogger;
   /** Effective combo strategy, threaded into the single-model dispatch for telemetry. */
   strategy: string;
+  /** Fallback attempts already spent before this isolated leg (backup starts at 1). */
+  fallbackAttemptOffset?: number;
   /** Called with the target about to be dispatched, so the caller can record the decision. */
   onDispatch?: (target: ResolvedComboTarget, modelStr: string) => void;
   /** Called when a target is dropped here, with the same reason vocabulary as the main loop. */
@@ -87,7 +89,7 @@ export async function attemptCompatRejectedFallback(
     const result = await ctx.handleSingleModel(body, target.modelStr, {
       ...target,
       effectiveComboStrategy: ctx.strategy,
-      fallbackAttempts: i,
+      fallbackAttempts: i + (ctx.fallbackAttemptOffset ?? 0),
     });
     if (
       result.status === 503 &&

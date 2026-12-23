@@ -24,6 +24,7 @@ import { FETCH_TIMEOUT_MS } from "../../config/constants.ts";
 import { deriveComboSessionKey } from "./autoStrategy.ts";
 import type { ComboContext } from "./context.ts";
 import { getStrategyTraits } from "./strategyRegistry.ts";
+import { hasConfirmedOverloadAttemptContext } from "../../utils/confirmedOverloadFallback.ts";
 
 export interface ComboSetup {
   strategy: ReturnType<typeof normalizeRoutingStrategy>;
@@ -73,6 +74,10 @@ function resolveContextCachePin(ctx: ComboContext): {
     pinnedModelUsedAtMs: null,
     pinnedModelSinceMs: null,
   };
+  // An isolated confirmed-overload leg owns one dispatch. Falling into the
+  // pinned shortcut would consume it and then fall through to the single-send
+  // guard on the same leg. Keep effectiveSessionId so success still records usage.
+  if (hasConfirmedOverloadAttemptContext()) return emptyPin;
   if (
     !combo.context_cache_protection ||
     !effectiveSessionId ||

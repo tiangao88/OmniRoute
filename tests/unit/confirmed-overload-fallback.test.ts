@@ -5,14 +5,18 @@ import {
   currentAttemptConfirmedOverload,
   observeConfirmedOverload,
   runConfirmedOverloadFallback,
+  usesConfirmedOverloadFallback,
 } from "../../open-sse/utils/confirmedOverloadFallback.ts";
 import { markNoReplayResponse } from "../../open-sse/utils/noReplayResponse.ts";
 import { markLocalProcessPressureResponse } from "../../open-sse/utils/localPressureResponse.ts";
 import {
   dispatchComboWithOverloadFallback,
+  filterConfirmedOverloadFallbackForReasoning,
   resolveGlobalComboFallbackModel,
   shouldReturnConfirmedOverload,
 } from "../../src/sse/handlers/chat/comboFallback.ts";
+import { createComboSchema } from "../../src/shared/validation/schemas/combo.ts";
+import { filterComboForReasoningDecision } from "../../src/lib/reasoningRouting/policy.ts";
 
 const primary = { kind: "model", model: "example/model-a", connectionId: "connection-a" };
 const backup = { kind: "model", model: "example/model-b", connectionId: "connection-b" };
@@ -270,12 +274,134 @@ test("invalid plans are rejected without dispatch", async () => {
     { ...plan(), strategy: "weighted" },
     { ...plan(), models: [primary] },
     { ...plan(), models: [primary, { kind: "combo-ref", comboName: "another-combo" }] },
-    { ...plan(), routes: { chat: { models: [backup] } } },
   ]) {
     const h = harness(jsonFailure(503), { combo });
     assert.equal((await h.response).status, 400);
     assert.deepEqual(h.sent, []);
   }
+});
+
+test("a routes.chat persistence mirror does not reject an otherwise valid plan", async () => {
+  const combo = {
+    ...plan(),
+    routes: {
+      chat: {
+        strategy: "priority",
+        models: [primary, backup],
+        config: { fallbackOnlyOnConfirmedOverload: true },
+      },
+    },
+  };
+  const h = harness(jsonFailure(503), { combo });
+  assert.equal(await (await h.response).text(), "success");
+  assert.deepEqual(h.sent, [primary, backup]);
+});
+
+test("combo validation accepts a routes.chat mirror but rejects the option on other routes", () => {
+  const chatMirror = {
+    ...plan(),
+    routes: {
+      chat: {
+        strategy: "priority",
+        models: [primary, backup],
+        config: { fallbackOnlyOnConfirmedOverload: true },
+      },
+    },
+  };
+  assert.equal(createComboSchema.safeParse(chatMirror).success, true);
+
+  const nonChat = {
+    ...chatMirror,
+    routes: {
+      ...chatMirror.routes,
+      search: {
+        strategy: "priority",
+        models: [{ kind: "model", model: "tavily/web" }],
+        config: { fallbackOnlyOnConfirmedOverload: true },
+      },
+    },
+  };
+  const parsed = createComboSchema.safeParse(nonChat);
+  assert.equal(parsed.success, false);
+  if (!parsed.success) {
+    assert.ok(
+      parsed.error.issues.some((issue) =>
+        issue.message.includes("only supported in a combo's own config")
+      )
+    );
+  }
+});
+
+test("chat dispatch preserves one combo start time and offsets the backup fallback count", async () => {
+  const observed: Array<{ model?: unknown; startedAt?: number; offset?: number }> = [];
+  const response = await dispatchComboWithOverloadFallback(
+    async (options) => {
+      observed.push({
+        model: (options.combo.models[0] as { model?: unknown } | undefined)?.model,
+        startedAt: options.comboStartedAt,
+        offset: options.fallbackAttemptOffset,
+      });
+      return options.handleSingleModel(
+        options.body,
+        (options.combo.models[0] as { model: string }).model
+      );
+    },
+    {
+      body: { messages: [{ role: "user", content: "hi" }] },
+      combo: plan(),
+      log: { info() {}, warn() {} },
+      async handleSingleModel(_body, model) {
+        if (model === primary.model) {
+          return observeConfirmedOverload(async () => jsonFailure(503));
+        }
+        return new Response("backup ok");
+      },
+    }
+  );
+  assert.equal(await response.text(), "backup ok");
+  assert.deepEqual(
+    observed.map((entry) => entry.model),
+    [primary.model, backup.model]
+  );
+  assert.equal(typeof observed[0].startedAt, "number");
+  assert.equal(observed[0].startedAt, observed[1].startedAt);
+  assert.deepEqual(
+    observed.map((entry) => entry.offset),
+    [0, 1]
+  );
+});
+
+test("a reasoning policy subset lets the surviving target run instead of failing plan validation", async () => {
+  const combo: ComboLike = {
+    name: "reasoning-overload-combo",
+    strategy: "priority",
+    models: [
+      { kind: "model", model: "openai/gpt-4.1-mini" },
+      { kind: "model", model: "openai/gpt-4o" },
+    ],
+    config: { fallbackOnlyOnConfirmedOverload: true },
+  };
+  const filtered = filterComboForReasoningDecision(combo, {
+    requiresReasoning: true,
+    targetEffort: "high",
+  } as never);
+  assert.ok(filtered.combo);
+  assert.equal(filtered.combo.models.length, 1);
+
+  const dispatchCombo = filterConfirmedOverloadFallbackForReasoning(
+    combo,
+    filtered.combo as unknown as ComboLike
+  );
+  assert.equal(dispatchCombo.models.length, 1);
+  assert.equal(usesConfirmedOverloadFallback(dispatchCombo), false);
+
+  const dispatched: unknown[] = [];
+  const response = await runConfirmedOverloadFallback(dispatchCombo, async (leg) => {
+    dispatched.push((leg.models[0] as { model: string }).model);
+    return new Response("served");
+  });
+  assert.equal(await response.text(), "served");
+  assert.equal(dispatched.length, 1);
 });
 
 test("a structured SSE error can be split across chunks", async () => {

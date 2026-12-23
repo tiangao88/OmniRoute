@@ -301,7 +301,7 @@ export async function dispatchWithCooldownRetry(opts: {
       // the one that serves the request. Abandoning the FIRST target counts
       // too — it equals the index of the target that ends up serving, i.e. the
       // value exposed as `X-OmniRoute-Fallback-Attempts`.
-      state.fallbackCount = 0;
+      state.fallbackCount = deps.fallbackAttemptOffset ?? 0;
       state.deadlineFailures = 0;
       state.recordedAttempts = 0;
       state.comboErrors = [];
@@ -869,6 +869,7 @@ export async function dispatchWithCooldownRetry(opts: {
                   ),
                 log: deps.log,
                 strategy: deps.strategy,
+                fallbackAttemptOffset: deps.fallbackAttemptOffset,
               }
             );
             if (compatFallbackResult) {
